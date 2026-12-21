@@ -324,13 +324,10 @@ function viewStats() {
     return '<button type="button" class="bar" data-act="statSel" data-v="' + esc(c.k) + '" aria-pressed="' + on + '" aria-label="' + esc(c.k + ' NT$' + fmt(c.v) + '，佔 ' + pct + '%') + '">' +
       '<span style="font-size:15px;font-weight:' + (on ? 700 : 400) + '">' + esc(c.k) + '</span><span style="display:flex;align-items:center;gap:8px">' +
       '<svg width="' + (w + 4) + '" height="24" viewBox="-2 -2 ' + (w + 4) + ' 26" aria-hidden="true"><path d="' + D.box(0, 2, w, 18, 30 + i) + '" fill="' + D.ramp(c.v / cats[0].v, inc) + '" stroke="#253158" stroke-width="' + (on ? 3 : 1.8) + '" stroke-linejoin="round"/></svg>' +
-      '<span class="num" style="font-size:17px;white-space:nowrap">' + fmt(c.v) + '</span><span class="mute" style="font-size:12px;white-space:nowrap">' + pct + '%</span></span></button>';
+      '<span class="num" style="font-size:17px;white-space:nowrap">' + fmt(c.v) + '</span><span class="mute" style="font-size:12px;white-space:nowrap">' + pct + '%</span></span></button>' +
+      (on ? statDetail(rows.filter((r) => r.category === c.k)) : '');
   }).join('');
-  let note = cats.length ? '點一下長條，看那一類的細節。' : '這個月還沒有' + T + '。';
-  if (sel && by[sel]) {
-    const items = rows.filter((r) => r.category === sel).sort((a, b) => b.amount - a.amount);
-    note = sel + '：' + items.length + ' 筆，平均 NT$ ' + fmt(by[sel] / items.length) + '，最大一筆是「' + items[0].merchant + '」NT$ ' + fmt(items[0].amount) + '。';
-  }
+  const note = !cats.length ? '這個月還沒有' + T + '。' : sel && by[sel] ? '' : '點一下長條，看那一類花在哪裡。';
   const bs = {};
   rows.forEach((r) => { bs[r.source] = (bs[r.source] || 0) + r.amount; });
   const srcList = Object.keys(bs).map((k) => ({ k, v: bs[k] })).sort((a, b) => b.v - a.v);
@@ -369,9 +366,21 @@ function viewStats() {
     '<span class="mute" style="font-size:12px">' + (missing ? '還有 ' + missing + ' 個帳戶沒填餘額，點一下帳戶就能填。' : '點一下帳戶可以改餘額。') + '</span></section>' +
     '<div class="grid2" role="group" aria-label="看支出或收入">' + tabs + '</div></header>' +
     '<section aria-label="依分類" style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:baseline;justify-content:space-between;padding-bottom:4px"><h2>' + (inc ? '錢從哪來的' : '錢花去哪了') + '</h2><span class="num" style="font-size:17px">NT$ ' + fmt(total) + '</span></div>' +
-    bars + '<div class="note" style="margin-top:8px;transform:rotate(.6deg)">' + esc(note) + '</div></section>' +
+    bars + (note ? '<div class="note" style="margin-top:8px;transform:rotate(.6deg)">' + esc(note) + '</div>' : '') + '</section>' +
     (srcs ? '<section aria-label="依來源" style="display:flex;flex-direction:column;gap:4px"><h2 style="margin-bottom:4px">' + (inc ? '回到哪個口袋' : '從哪個口袋出去') + '</h2>' + srcs + '</section>' : '') +
     '</div></div>';
+}
+
+// 統計頁點了長條：就在那條下面打開，列出這一類的筆數、平均和最大的幾筆
+function statDetail(items) {
+  items = items.slice().sort((a, b) => b.amount - a.amount);
+  const total = items.reduce((a, r) => a + r.amount, 0);
+  const top = items.slice(0, 5);
+  return '<div class="note" style="margin:2px 0 8px;transform:rotate(.4deg);display:flex;flex-direction:column;gap:2px">' +
+    '<span>' + items.length + ' 筆' + (items.length > 1 ? '，平均 NT$ ' + fmt(total / items.length) : '') + '</span>' +
+    top.map((r) => '<span style="display:flex;justify-content:space-between;gap:12px;font-size:14px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(md(r) + ' ' + r.merchant) + '</span><span class="num" style="font-size:16px;white-space:nowrap">' + fmt(r.amount) + '</span></span>').join('') +
+    (items.length > top.length ? '<span class="mute" style="font-size:13px">還有 ' + (items.length - top.length) + ' 筆比較小的</span>' : '') +
+    '</div>';
 }
 
 function viewWelcome() {

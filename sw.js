@@ -1,6 +1,6 @@
 // 讓 App 打開比較快、沒網路也看得到上次的畫面。
 // 改了 App 的檔案就把 VERSION 加一，手機下次打開會換成新版。
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL = ['./', 'index.html', 'app.js', 'draw.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
