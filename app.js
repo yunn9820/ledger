@@ -39,10 +39,11 @@ const today = new Date();
 const S = {
   secret: store.get(K_SECRET) || '',
   rows: [], accounts: [], guard: null, loaded: false, loading: false, lastLoad: 0,
+  rev: 0, pending: 0, again: false, // 改資料時用，見 mutate()
   y: today.getFullYear(), m: today.getMonth() + 1,
   view: 'town',
   listFilter: 'all', open: null, confirmDel: false, edit: {},
-  statType: '支出', statSel: null, balEdit: null,
+  statType: '支出', statSel: null, balEdit: null, balText: '',
   add: { type: '支出', amount: '', merchant: '', cat: '餐飲', src: '現金', when: nowLocal(), adding: false, acc: { name: '', tail: '', bal: '', card: false }, saved: '', busy: false },
   welcome: { msg: '', ok: false, busy: false },
 };
@@ -61,25 +62,40 @@ async function api(body) {
   return d;
 }
 
+// 改資料一律排隊，一次送一個；makeBody 等輪到才執行，拿到的列號才是最新的。
+// 送出期間讀回來的舊資料不採用，全部送完再重讀一次。
+let queue = Promise.resolve();
+function mutate(makeBody, apply) {
+  S.rev++; S.pending++;
+  const p = queue.then(() => api(makeBody())).then((d) => { if (apply) apply(d); return d; });
+  const done = () => { S.pending--; if (!S.pending) refresh(true); };
+  queue = p.then(done, done);
+  return p;
+}
+
 async function load(secret) {
   const res = await fetch(API + '?secret=' + encodeURIComponent(secret));
   return res.json();
 }
 
 async function refresh(force) {
-  if (!S.secret || S.loading) return;
+  if (!S.secret) return;
+  if (S.loading || S.pending) { if (force) S.again = true; return; }
   if (!force && Date.now() - S.lastLoad < 30000) return;
-  S.loading = true;
+  S.loading = true; S.again = false;
+  const rev = S.rev;
   try {
     const d = await load(S.secret);
+    if (rev !== S.rev) { S.again = true; return; } // 讀的時候又改了東西，這份已經舊了
     if (!d.ok) { if (d.error === '驗證失敗') kickOut(); else toast('讀不到資料：' + d.error); return; }
     S.rows = d.rows; S.accounts = d.accounts || []; S.guard = d.guard || null; S.loaded = true; S.lastLoad = Date.now();
     store.set(K_CACHE, JSON.stringify({ rows: S.rows, accounts: S.accounts, guard: S.guard }));
-    render();
+    paint();
   } catch (e) {
     toast('連不上小鎮，等一下再試試');
   } finally {
     S.loading = false;
+    if (S.again && !S.pending) refresh(true);
   }
 }
 
@@ -91,12 +107,12 @@ function kickOut() {
 }
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, stay) {
   let t = document.querySelector('.toast');
   if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
   t.textContent = msg;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.remove(), 2600);
+  if (!stay) toastTimer = setTimeout(() => t.remove(), 2600);
 }
 
 // ───────── 資料整理 ─────────
@@ -353,7 +369,7 @@ function viewStats() {
   const cur = bal.filter((b) => b.a.name === S.balEdit)[0];
   const editBox = cur ? '<div style="display:flex;align-items:flex-end;gap:8px;margin-top:4px"><div class="field" style="flex:1;gap:4px">' +
     '<label for="balInput" style="font-size:13px">' + esc(cur.a.name) + (cur.a.card ? ' 還沒繳多少' : ' 現在有多少') + '</label>' +
-    '<input id="balInput" class="box num" inputmode="numeric" value="' + (cur.v == null ? '' : Math.abs(Math.round(cur.v))) + '" autocomplete="off"></div>' +
+    '<input id="balInput" class="box num" inputmode="numeric" value="' + esc(S.balText) + '" autocomplete="off"></div>' +
     '<button type="button" class="btn" data-act="balSave" style="height:42px;padding:0 14px;font-size:15px;font-weight:400">存起來</button></div>' : '';
 
   const tabs = ['支出', '收入'].map((k, i) => '<button type="button" class="chip" data-act="statType" data-v="' + k + '" aria-pressed="' + (T === k) + '" style="border-width:2px;border-color:#253158;' + chipStyle(i) + '">' + k + '</button>').join('');
@@ -404,22 +420,51 @@ function viewWelcome() {
     '</div></div>';
 }
 
-function render() {
-  const app = $('app');
-  // 重畫前記住捲動位置和輸入框的游標，重畫後放回去
-  const sc = app.querySelector('.scroll'), top = sc ? sc.scrollTop : 0;
-  const act = document.activeElement, actId = act && act.id, selStart = act && act.selectionStart;
-  if (!S.secret || S.view === 'welcome') {
-    app.innerHTML = viewWelcome();
-  } else {
-    const v = S.view === 'list' ? viewList() : S.view === 'add' ? viewAdd() : S.view === 'stats' ? viewStats() : viewTown();
-    app.innerHTML = v + navBar();
+// 只改有變的地方，沒變的按鈕和輸入框留在原位（整頁重做的話，正按著的按鈕會消失，鍵盤也會閃）
+function morph(from, to) {
+  let a = from.firstChild, b = to.firstChild;
+  while (b) {
+    const nextB = b.nextSibling;
+    if (!a) { from.appendChild(b); b = nextB; continue; }
+    const nextA = a.nextSibling;
+    if (a.nodeName !== b.nodeName || (a.id || '') !== (b.id || '')) from.replaceChild(b, a);
+    else if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; }
+    else {
+      if (!a.isEqualNode(b)) {
+        [...a.attributes].forEach((x) => { if (!b.hasAttribute(x.name)) a.removeAttribute(x.name); });
+        [...b.attributes].forEach((x) => { if (a.getAttribute(x.name) !== x.value) a.setAttribute(x.name, x.value); });
+        morph(a, b);
+      }
+      if (a.nodeName === 'INPUT' && a.value !== b.value) a.value = b.value;
+    }
+    a = nextA; b = nextB;
   }
-  const sc2 = app.querySelector('.scroll');
-  if (sc2 && render.keepScroll) sc2.scrollTop = top;
-  render.keepScroll = true;
-  if (actId && $(actId)) { const el = $(actId); el.focus({ preventScroll: true }); try { if (selStart != null) el.setSelectionRange(selStart, selStart); } catch (e) { /* 有些輸入框不能設游標 */ } }
+  while (a) { const n = a.nextSibling; a.remove(); a = n; }
 }
+
+function render() {
+  owed = false;
+  const app = $('app');
+  const sc = app.querySelector('.scroll'), top = sc ? sc.scrollTop : 0;
+  const t = document.createElement('template');
+  if (!S.secret || S.view === 'welcome') t.innerHTML = viewWelcome();
+  else t.innerHTML = (S.view === 'list' ? viewList() : S.view === 'add' ? viewAdd() : S.view === 'stats' ? viewStats() : viewTown()) + navBar();
+  morph(app, t.content);
+  const sc2 = app.querySelector('.scroll');
+  if (sc2) sc2.scrollTop = render.keepScroll ? top : 0;
+  render.keepScroll = true;
+}
+
+// 背景更新用 paint：手指還按著就先等一下，免得那一下按到別的東西
+let touching = false, owed = false, touchTimer;
+function paint() { if (touching) owed = true; else render(); }
+document.addEventListener('pointerdown', () => { touching = true; clearTimeout(touchTimer); }, true);
+['pointerup', 'pointercancel'].forEach((ev) => document.addEventListener(ev, () => {
+  clearTimeout(touchTimer);
+  touchTimer = setTimeout(() => { touching = false; if (owed) render(); }, 300);
+}, true));
+// iPhone 要有這個，按下去的變色（:active）才會出現
+document.addEventListener('touchstart', () => {}, { passive: true });
 
 function go(view) {
   const v = ['town', 'list', 'add', 'stats'].indexOf(view) >= 0 ? view : 'town';
@@ -435,6 +480,7 @@ function shiftMonth(n) {
   render();
 }
 
+const leaving = []; // 正在刪、還沒收到後端回覆的
 const ACTIONS = {
   prev: () => shiftMonth(-1),
   next: () => shiftMonth(1),
@@ -451,24 +497,36 @@ const ACTIONS = {
   close: () => { S.open = null; render(); },
   edCat: (v) => { S.edit.category = v; render(); },
   edSrc: (v) => { S.edit.source = v; render(); },
+  // 存檔和刪除：畫面先改，後端在背後慢慢存；沒存成就改回來
   saveEdit: async () => {
     const r = S.rows.filter((x) => x.row === S.open)[0];
     if (!r) return;
-    S.edit.merchant = ($('edMerchant') || {}).value || S.edit.merchant;
+    const old = { merchant: r.merchant, category: r.category, source: r.source };
+    const now = { merchant: S.edit.merchant.trim() || r.merchant, category: S.edit.category, source: S.edit.source };
+    Object.assign(r, now); S.open = null;
+    toast('存檔中…', true); render();
     try {
-      const d = await api({ action: 'update', row: r.row, time: r.time, amount: r.amount, merchant: S.edit.merchant, category: S.edit.category, source: S.edit.source });
-      Object.assign(r, d.entry);
-      S.open = null; toast('改好了'); render(); refresh(true);
-    } catch (e) { toast(e.message); refresh(true); }
+      await mutate(() => Object.assign({ action: 'update', row: r.row, time: r.time, amount: r.amount }, now), (d) => Object.assign(r, d.entry));
+      toast('改好了');
+    } catch (e) { Object.assign(r, old); toast('沒存成：' + e.message); }
+    paint();
   },
   del: async () => {
     if (!S.confirmDel) { S.confirmDel = true; render(); return; }
     const r = S.rows.filter((x) => x.row === S.open)[0];
     if (!r) return;
+    S.rows = S.rows.filter((x) => x !== r); S.open = null; leaving.push(r);
+    toast('刪除中…', true); render();
     try {
-      await api({ action: 'delete', row: r.row, time: r.time, amount: r.amount });
-      S.rows = S.rows.filter((x) => x !== r); S.open = null; toast('刪掉了'); render(); refresh(true);
-    } catch (e) { toast(e.message); refresh(true); }
+      await mutate(() => ({ action: 'delete', row: r.row, time: r.time, amount: r.amount }), () => {
+        // 試算表少了一列，下面的列號都往上移一格
+        S.rows.concat(leaving).forEach((x) => { if (x !== r && x.row > r.row) x.row--; });
+        if (S.open > r.row) S.open--;
+      });
+      toast('刪掉了');
+    } catch (e) { S.rows.push(r); toast('沒刪成：' + e.message); }
+    leaving.splice(leaving.indexOf(r), 1);
+    paint();
   },
   addType: (v) => { S.add.type = v; S.add.cat = CATS[v][0]; S.add.saved = ''; render(); },
   addCat: (v) => { S.add.cat = v; S.add.saved = ''; render(); },
@@ -481,23 +539,34 @@ const ACTIONS = {
     if (!name) { toast('帳戶要取個名字'); return; }
     S.add.busy = true; render();
     try {
-      const d = await api({ action: 'account', name, tails: a.tail, card: a.card, balance: a.bal === '' ? undefined : a.bal });
+      const d = await mutate(() => ({ action: 'account', name, tails: a.tail, card: a.card, balance: a.bal === '' ? undefined : a.bal }));
       S.accounts = d.accounts; S.add.src = name; S.add.adding = false; S.add.acc = { name: '', tail: '', bal: '', card: false };
       toast('「' + name + '」加進去了');
     } catch (e) { toast(e.message); }
-    S.add.busy = false; render();
+    S.add.busy = false; paint();
   },
   statType: (v) => { S.statType = v; S.statSel = null; render(); },
   statSel: (v) => { S.statSel = S.statSel === v ? null : v; render(); },
-  balEdit: (v) => { S.balEdit = S.balEdit === v ? null : v; render(); if (S.balEdit && $('balInput')) $('balInput').focus(); },
+  balEdit: (v) => {
+    S.balEdit = S.balEdit === v ? null : v;
+    const a = S.accounts.filter((x) => x.name === S.balEdit)[0], b = a ? balanceOf(a) : null;
+    S.balText = b == null ? '' : String(Math.abs(Math.round(b)));
+    render();
+    if (S.balEdit && $('balInput')) $('balInput').focus();
+  },
   balSave: async () => {
-    const name = S.balEdit, raw = ($('balInput') || {}).value || '';
-    const v = Number(String(raw).replace(/[^\d.-]/g, ''));
+    const name = S.balEdit, raw = S.balText, v = Number(raw.replace(/[^\d.-]/g, ''));
     if (raw.trim() === '' || isNaN(v)) { toast('填個數字吧'); return; }
+    const a = S.accounts.filter((x) => x.name === name)[0];
+    if (!a) return;
+    const old = { balance: a.balance, since: a.since };
+    a.balance = a.card ? -Math.abs(v) : v; a.since = new Date().toISOString(); S.balEdit = null;
+    toast('存檔中…', true); render();
     try {
-      const d = await api({ action: 'account', name, balance: v });
-      S.accounts = d.accounts; S.balEdit = null; toast(name + ' 的餘額存好了'); render();
-    } catch (e) { toast(e.message); }
+      await mutate(() => ({ action: 'account', name, balance: v }), (d) => { if (S.pending === 1) S.accounts = d.accounts; });
+      toast(name + ' 的餘額存好了');
+    } catch (e) { Object.assign(a, old); toast('沒存成：' + e.message); }
+    paint();
   },
   enter: () => { S.view = 'town'; S.welcome = { msg: '', ok: false, busy: false }; render.keepScroll = false; render(); },
 };
@@ -528,6 +597,7 @@ document.addEventListener('input', (ev) => {
   else if (t.id === 'accTail') A.acc.tail = t.value;
   else if (t.id === 'accBal') A.acc.bal = t.value;
   else if (t.id === 'edMerchant') S.edit.merchant = t.value;
+  else if (t.id === 'balInput') S.balText = t.value;
   else return;
   if (A.saved && (t.id === 'amt' || t.id === 'who')) A.saved = '';
 });
@@ -565,13 +635,13 @@ document.addEventListener('submit', async (ev) => {
       const m = /^(\d{4}-\d{2}-\d{2})T(\d{1,2}):(\d{2})$/.exec(A.when);
       if (!m || +m[2] > 23 || +m[3] > 59) { A.busy = false; render(); toast('時間看不懂，要像 21:30 這樣'); return; }
       const time = m[1] + 'T' + pad2(m[2]) + ':' + m[3] + ':00+08:00';
-      const d = await api({ amount, merchant: A.merchant.trim(), category: A.cat, type: A.type, source: A.src, raw: 'App 手記', time });
+      const body = { amount, merchant: A.merchant.trim(), category: A.cat, type: A.type, source: A.src, raw: 'App 手記', time };
+      const d = await mutate(() => body);
       A.amount = ''; A.merchant = ''; A.when = nowLocal();
       A.saved = A.type === '支出' ? '記好了！小鎮那邊會多一點點。' : '記好了！錢錢回家了。';
       toast(d.message || '記好了');
-      refresh(true);
     } catch (e) { toast(e.message); }
-    A.busy = false; render();
+    A.busy = false; paint();
   }
 });
 

@@ -21,14 +21,17 @@
 :root{--paper:#F4EDDC;--card:#FBF6EA;--ink:#253158;--char:#3B3631;--mute:#625950;--brick:#A8432C;--moss:#46632F;--lamp:#E9B949;
   --hand:'Yusei Magic','Huninn',sans-serif;--num:'Patrick Hand',cursive;color-scheme:light}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;background:var(--paper);overscroll-behavior:none}
+html,body{margin:0;height:100%;background:var(--paper) url(grain.png) 0 0/100px;overscroll-behavior:none}
 body{color:var(--ink);font:400 16px/1.5 var(--hand);font-synthesis:none;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 button,input{font:inherit;color:inherit}
-button{cursor:pointer;touch-action:manipulation}
+button{cursor:pointer}
+button,a,input,label{touch-action:manipulation}
+button,nav a{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* 按下去馬上變色 */
+.btn:active,.ghost:active,.chip:active,.entry:active,.bar:active,.acct:active,nav a:active{opacity:.5}
 :focus-visible{outline:2.5px solid var(--lamp);outline-offset:2px}
 a{color:var(--ink)}
 .num{font-family:var(--num)}
-#grain{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;opacity:.5;mix-blend-mode:multiply}
 #app{position:relative;z-index:1;height:100dvh;max-width:480px;margin:0 auto;display:flex;flex-direction:column;padding-top:calc(env(safe-area-inset-top) + 14px)}
 .scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 .scroll::-webkit-scrollbar{display:none}
@@ -87,17 +90,16 @@ nav a[aria-current=page]{color:var(--ink);font-weight:700}
 
 .bar{min-height:44px;padding:0;border:none;background:transparent;color:var(--ink);display:grid;grid-template-columns:56px minmax(0,1fr);align-items:center;gap:8px;text-align:left;width:100%}
 .bar svg{overflow:visible;flex:none}
-.acct{min-height:34px;padding:0 2px;display:flex;align-items:center;justify-content:space-between;gap:6px;background:transparent;border:none;border-bottom:1.5px dashed transparent;text-align:left}
+.acct{min-height:44px;padding:0 2px;display:flex;align-items:center;justify-content:space-between;gap:6px;background:transparent;border:none;border-bottom:1.5px dashed transparent;text-align:left}
 .acct[aria-expanded=true]{border-bottom:1.5px solid var(--ink)}
-.toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%) rotate(-.6deg);z-index:9;max-width:calc(100% - 48px);padding:10px 16px;background:var(--card);border:1.8px solid var(--ink);border-radius:14px 8px 16px 9px / 9px 15px 8px 14px;font-size:15px;box-shadow:0 4px 0 rgba(37,49,88,.12)}
+.toast{pointer-events:none;position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%) rotate(-.6deg);z-index:9;max-width:calc(100% - 48px);padding:10px 16px;background:var(--card);border:1.8px solid var(--ink);border-radius:14px 8px 16px 9px / 9px 15px 8px 14px;font-size:15px;box-shadow:0 4px 0 rgba(37,49,88,.12)}
 @media (prefers-reduced-motion:no-preference){.toast{animation:pop .18s ease-out}@keyframes pop{from{opacity:0;transform:translate(-50%,-8px) rotate(-.6deg)}}}
 </style>
 </head>
 <body>
-<svg id="grain" aria-hidden="true"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0.24  0 0 0 0 0.21  0 0 0 0 0.18  0 0 0 0.22 0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>
 <div id="app"><p style="margin:auto;color:#625950">小鎮開門中…</p></div>
 <noscript>這個 App 要開啟 JavaScript 才能用。</noscript>
-<script src="draw.js"></script>
-<script src="app.js"></script>
+<script src="draw.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
